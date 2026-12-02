@@ -1,0 +1,17 @@
+{
+  "name": "us-index-breadth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "daily": "bun run src/daily.ts",
+    "check": "tsc --noEmit && bun test"
+  },
+  "dependencies": {
+    "yahoo-finance2": "^4.0.5"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.4",
+    "hyparquet": "^1.34.0",
+    "typescript": "^7.0.2"
+  }
+}
