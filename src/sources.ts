@@ -77,3 +77,12 @@ export async function spxCurrent(asOf: string): Promise<Current> {
   if (start < 0 || rows.length < 495) throw new Error(`Wikipedia 标普成分表解析异常(${rows.length} 只)`);
   return { members: rows.map((r) => r.symbol), pending: rows.some((r) => r.added && r.added > asOf) };
 }
+
+/**
+ * Yahoo 行业(Morningstar 式,与 Sharadar 同名;2026-12 对当前标普成分 495/503 一致)。
+ * 没有行业字段返回 null;请求出错(限流、改版)照常抛出,由调用方记下原因。
+ */
+export async function fetchSector(symbol: string): Promise<string | null> {
+  const r = await yf.quoteSummary(symbol, { modules: ['assetProfile'] });
+  return r.assetProfile?.sector || null;
+}

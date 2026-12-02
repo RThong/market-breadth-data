@@ -61,14 +61,14 @@ test('mergeRows:新行缺价更多时保留旧行', async () => {
 });
 
 test('computeRows:gaps 收录整只拉不到与某天缺 K 线的成分', async () => {
-  const { computeRows } = await import('./compute');
+  const { buildStats, computeRows } = await import('./compute');
   const ivs = ['A', 'B', 'C'].map((ticker) => ({ ticker, start: day(0), end: null }));
   const bars = new Map([
     ['A', bars3([10, 11, 12])],
     ['B', bars3([10, 11, 12]).filter((b) => b.date !== day(1))],
   ]);
-  const withC = computeRows(ivs, bars, [day(1), day(2)]);
-  const noC = computeRows(ivs.slice(0, 2), bars, [day(1), day(2)]);
+  const withC = computeRows(ivs, buildStats(bars), [day(1), day(2)]);
+  const noC = computeRows(ivs.slice(0, 2), buildStats(bars), [day(1), day(2)]);
 
   expect(withC.rows).toHaveLength(0); // C 整只拉不到:不出行
   expect(withC.gaps).toEqual(['C']);
@@ -79,3 +79,73 @@ test('computeRows:gaps 收录整只拉不到与某天缺 K 线的成分', async 
 function bars3(closes: number[]) {
   return closes.map((close, i) => ({ date: day(i), close, volume: 1 }));
 }
+
+test('formatJson:与 CSV 同列名、按日期排序、一行一条', async () => {
+  const { formatJson, formatRows } = await import('./csv');
+  const rows = [aggregate('2026-01-02', []), aggregate('2026-01-01', [])];
+  const json = formatJson(rows);
+  const parsed = JSON.parse(json);
+
+  expect(parsed.map((r: { date: string }) => r.date)).toEqual(['2026-01-01', '2026-01-02']);
+  expect(Object.keys(parsed[0]).join(',')).toBe(formatRows(rows).split('\n')[0]);
+  expect(json.split('\n')).toHaveLength(5); // [ + 两行 + ] + 末尾空行
+});
+
+test('computeRows 按行业分组:每组各一行,没行业的不进任何组', async () => {
+  const { buildStats, computeRows } = await import('./compute');
+  const ivs = [
+    { ticker: 'A', start: day(0), end: null, sector: 'Tech' },
+    { ticker: 'B', start: day(0), end: null, sector: 'Tech' },
+    { ticker: 'C', start: day(0), end: null, sector: 'Energy' },
+    { ticker: 'D', start: day(0), end: null, sector: null },
+  ];
+  const bars = new Map(['A', 'B', 'C', 'D'].map((t) => [t, bars3([10, 11])]));
+  const { rows } = computeRows(ivs, buildStats(bars), [day(1)], (iv) => iv.sector);
+
+  expect(rows.map((r) => [r.sector, r.members]).sort()).toEqual([['Energy', 1], ['Tech', 2]]);
+});
+
+test('成分文件:sector 列读写往返,keepSectors 按代码 + 起始日沿用', async () => {
+  const { formatIntervals, keepSectors, parseIntervals } = await import('./membership');
+  const old = [
+    { ticker: 'A', start: '2020-01-01', end: '2021-01-01', sector: 'Tech' },
+    { ticker: 'B', start: '2020-01-01', end: null, sector: null },
+  ];
+
+  expect(parseIntervals(formatIntervals(old))).toEqual(old);
+  expect(keepSectors([{ ticker: 'A', start: '2020-01-01', end: null }, { ticker: 'C', start: '2023-05-01', end: null }], old).map((iv) => iv.sector)).toEqual(['Tech', null]);
+});
+
+test('行业 CSV 往返:date 后多一列 sector,mergeRows 按日期 + 行业去重', async () => {
+  const { formatRows, mergeRows, parseRows } = await import('./csv');
+  const row = (date: string, sector: string, missing = 0) => ({ ...aggregate(date, []), sector, missing });
+  const rows = [row('d1', 'Tech'), row('d1', 'Energy')];
+  const csv = formatRows(rows);
+
+  expect(csv.split('\n')[0].startsWith('date,sector,members')).toBe(true);
+  expect(parseRows(csv).map((r) => r.sector)).toEqual(['Energy', 'Tech']);
+  expect(mergeRows(rows, [row('d1', 'Tech', 0)])).toHaveLength(2);
+});
+
+test('keepLaterChanges:保留回填源截止日之后的结束与新加入', async () => {
+  const { keepLaterChanges } = await import('./membership');
+  const source = [
+    { ticker: 'A', start: '2020-01-01', end: null },
+    { ticker: 'B', start: '2020-01-01', end: '2021-01-01' },
+  ];
+  const existing = [
+    { ticker: 'A', start: '2020-01-01', end: '2026-12-10', sector: 'Tech' }, // 每日任务在截止日后移出
+    { ticker: 'B', start: '2020-01-01', end: '2021-01-01', sector: null },
+    { ticker: 'C', start: '2026-12-10', end: null, sector: 'Energy' }, // 截止日后加入
+  ];
+  const merged = keepLaterChanges(source, existing, '2026-12-01');
+
+  expect(merged.map((iv) => [iv.ticker, iv.end])).toEqual([['A', '2026-12-10'], ['B', '2021-01-01'], ['C', null]]);
+});
+
+test('keepSectors 只认代码 + 起始日,不按代码兜底(代码会被重新使用)', async () => {
+  const { keepSectors } = await import('./membership');
+  const old = [{ ticker: 'X', start: '2010-01-01', end: '2015-01-01', sector: 'Energy' }];
+
+  expect(keepSectors([{ ticker: 'X', start: '2026-01-01', end: null }], old)[0].sector).toBeNull();
+});

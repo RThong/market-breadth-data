@@ -14,6 +14,8 @@ export type DayStat = {
 };
 
 export type BreadthRow = {
+  /** 只有按行业拆分的行才有。 */
+  sector?: string;
   date: string;
   members: number;
   missing: number;

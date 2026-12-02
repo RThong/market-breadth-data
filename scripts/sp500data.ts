@@ -19,6 +19,12 @@ export async function readIntervals(path: string): Promise<Interval[]> {
   return rows.map((r) => ({ ticker: r.ticker, start: day(r.start), end: r.end == null ? null : day(r.end) }));
 }
 
+/** renames.csv:旧代码 → 现代码(FB → META)。 */
+export async function readRenames(dir: string): Promise<Record<string, string>> {
+  const lines = (await Bun.file(`${dir}/renames.csv`).text()).trim().split(/\r?\n/).slice(1);
+  return Object.fromEntries(lines.map((l) => l.split(',').map((s) => s.trim())));
+}
+
 /** 只调拆股;keep 为空 = 全部票。from 之前的行丢掉(但拆股因子按全段算)。 */
 export async function readBars(path: string, from: string, keep?: Set<string>): Promise<Map<string, Bar[]>> {
   const file = await asyncBufferFromFile(path);
