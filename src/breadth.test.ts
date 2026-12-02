@@ -51,3 +51,11 @@ test('lastClosedDate:美东 16:30 前算昨天', async () => {
   expect(lastClosedDate(new Date('2026-12-01T21:31:00Z'))).toBe('2026-12-01'); // 美东 16:31
   expect(lastClosedDate(new Date('2026-07-01T20:31:00Z'))).toBe('2026-07-01'); // 夏令时 16:31
 });
+
+test('mergeRows:新行缺价更多时保留旧行', async () => {
+  const { mergeRows } = await import('./csv');
+  const row = (date: string, missing: number, above200: number) => ({ ...aggregate(date, []), missing, above200 });
+  const merged = mergeRows([row('d1', 0, 49), row('d2', 1, 10)], [row('d1', 1, 48), row('d2', 0, 11), row('d3', 2, 5)]);
+
+  expect(merged.map((r) => [r.date, r.above200])).toEqual([['d1', 49], ['d2', 11], ['d3', 5]]);
+});

@@ -33,9 +33,9 @@ export function parseRows(csv: string): BreadthRow[] {
   });
 }
 
-/** 用新算的行覆盖同日旧行,其余保留。 */
+/** 用新算的行覆盖同日旧行,其余保留;新行缺价比旧行多时不覆盖,免得一次拉取不全把好数据换掉。 */
 export function mergeRows(old: BreadthRow[], fresh: BreadthRow[]): BreadthRow[] {
   const byDate = new Map(old.map((r) => [r.date, r]));
-  fresh.forEach((r) => byDate.set(r.date, r));
+  fresh.filter((r) => r.missing <= (byDate.get(r.date)?.missing ?? Infinity)).forEach((r) => byDate.set(r.date, r));
   return [...byDate.values()];
 }
