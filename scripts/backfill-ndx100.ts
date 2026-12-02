@@ -21,7 +21,7 @@ type Change = { date: string; added: string; removed: string };
 
 async function fetchChanges(): Promise<Change[]> {
   const url = 'https://en.wikipedia.org/w/api.php?action=parse&page=Historical_components_of_the_Nasdaq-100&prop=wikitext&format=json&formatversion=2';
-  const text: string = (await (await fetch(url, { headers: { 'User-Agent': 'us-index-breadth/0.1' } })).json()).parse.wikitext;
+  const text: string = (await (await fetch(url, { headers: { 'User-Agent': 'market-breadth-data/0.1' } })).json()).parse.wikitext;
   const table = text.slice(text.indexOf('id="changes"'), text.indexOf('\n|}', text.indexOf('id="changes"')));
 
   return table

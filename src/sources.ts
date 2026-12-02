@@ -2,7 +2,7 @@ import YahooFinance from 'yahoo-finance2';
 import type { Bar } from './breadth';
 
 const yf = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
-const UA = 'us-index-breadth/0.1 (+https://github.com/RThong/us-index-breadth)';
+const UA = 'market-breadth-data/0.1 (+https://github.com/RThong/market-breadth-data)';
 
 /**
  * Yahoo 日 K:close 只调拆股、不调分红。美股时间戳在美东开盘时刻,按 UTC 取日期即为交易日。

@@ -1,4 +1,4 @@
-# us-index-breadth
+# market-breadth-data
 
 Free, daily market-breadth data for the **S&P 500** and **Nasdaq-100**, computed from
 point-in-time index membership. Each day only counts the stocks that were in the index
@@ -9,14 +9,14 @@ Updated every US trading day after the close by GitHub Actions. Plain CSV, no AP
 
 | File | Covers | Download |
 |---|---|---|
-| `data/sp500.csv` | 1996-01-02 → today | https://raw.githubusercontent.com/RThong/us-index-breadth/main/data/sp500.csv |
-| `data/ndx100.csv` | 2024-03-18 → today | https://raw.githubusercontent.com/RThong/us-index-breadth/main/data/ndx100.csv |
-| `data/membership/sp500.csv` | membership intervals | https://raw.githubusercontent.com/RThong/us-index-breadth/main/data/membership/sp500.csv |
-| `data/membership/ndx100.csv` | membership intervals | https://raw.githubusercontent.com/RThong/us-index-breadth/main/data/membership/ndx100.csv |
+| `data/sp500.csv` | 1996-01-02 → today | https://raw.githubusercontent.com/RThong/market-breadth-data/main/data/sp500.csv |
+| `data/ndx100.csv` | 2024-03-18 → today | https://raw.githubusercontent.com/RThong/market-breadth-data/main/data/ndx100.csv |
+| `data/membership/sp500.csv` | membership intervals | https://raw.githubusercontent.com/RThong/market-breadth-data/main/data/membership/sp500.csv |
+| `data/membership/ndx100.csv` | membership intervals | https://raw.githubusercontent.com/RThong/market-breadth-data/main/data/membership/ndx100.csv |
 
 ```python
 import pandas as pd
-df = pd.read_csv("https://raw.githubusercontent.com/RThong/us-index-breadth/main/data/sp500.csv", parse_dates=["date"])
+df = pd.read_csv("https://raw.githubusercontent.com/RThong/market-breadth-data/main/data/sp500.csv", parse_dates=["date"])
 ```
 
 ## Columns

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "us-index-breadth",
+      "name": "market-breadth-data",
       "dependencies": {
         "yahoo-finance2": "^4.0.5",
       },
