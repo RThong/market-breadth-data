@@ -59,3 +59,23 @@ test('mergeRows:新行缺价更多时保留旧行', async () => {
 
   expect(merged.map((r) => [r.date, r.above200])).toEqual([['d1', 49], ['d2', 11], ['d3', 5]]);
 });
+
+test('computeRows:gaps 收录整只拉不到与某天缺 K 线的成分', async () => {
+  const { computeRows } = await import('./compute');
+  const ivs = ['A', 'B', 'C'].map((ticker) => ({ ticker, start: day(0), end: null }));
+  const bars = new Map([
+    ['A', bars3([10, 11, 12])],
+    ['B', bars3([10, 11, 12]).filter((b) => b.date !== day(1))],
+  ]);
+  const withC = computeRows(ivs, bars, [day(1), day(2)]);
+  const noC = computeRows(ivs.slice(0, 2), bars, [day(1), day(2)]);
+
+  expect(withC.rows).toHaveLength(0); // C 整只拉不到:不出行
+  expect(withC.gaps).toEqual(['C']);
+  expect(noC.rows.map((r) => r.missing)).toEqual([1, 0]);
+  expect(noC.gaps).toEqual(['B']);
+});
+
+function bars3(closes: number[]) {
+  return closes.map((close, i) => ({ date: day(i), close, volume: 1 }));
+}

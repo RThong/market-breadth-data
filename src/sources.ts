@@ -4,9 +4,12 @@ import type { Bar } from './breadth';
 const yf = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
 const UA = 'us-index-breadth/0.1 (+https://github.com/RThong/us-index-breadth)';
 
-/** Yahoo 日 K:close 只调拆股、不调分红。美股时间戳在美东开盘时刻,按 UTC 取日期即为交易日。 */
-export async function fetchBars(symbol: string, from: string): Promise<Bar[]> {
-  const r = await yf.chart(symbol, { period1: from, interval: '1d' });
+/**
+ * Yahoo 日 K:close 只调拆股、不调分红。美股时间戳在美东开盘时刻,按 UTC 取日期即为交易日。
+ * to 缺省 = 到现在;重拉时传一个不同的 to 能绕开 Yahoo / CDN 对同一请求的缓存。
+ */
+export async function fetchBars(symbol: string, from: string, to?: string): Promise<Bar[]> {
+  const r = await yf.chart(symbol, { period1: from, ...(to && { period2: to }), interval: '1d' });
 
   return r.quotes
     .filter((q) => q.close != null)
@@ -14,15 +17,15 @@ export async function fetchBars(symbol: string, from: string): Promise<Bar[]> {
 }
 
 /** 并发拉多只,失败的重试一次;仍失败的不出现在结果里,由调用方判缺。 */
-export async function fetchMany(symbols: string[], from: string, concurrency = 8): Promise<Map<string, Bar[]>> {
+export async function fetchMany(symbols: string[], from: string, { concurrency = 8, to }: { concurrency?: number; to?: string } = {}): Promise<Map<string, Bar[]>> {
   const out = new Map<string, Bar[]>();
   const queue = [...symbols];
   const one = async (s: string) => {
     try {
-      out.set(s, await fetchBars(s, from));
+      out.set(s, await fetchBars(s, from, to));
     } catch {
       await Bun.sleep(2000);
-      await fetchBars(s, from)
+      await fetchBars(s, from, to)
         .then((b) => out.set(s, b))
         .catch((e) => console.warn(`拉不到 ${s}: ${(e as Error).message}`));
     }

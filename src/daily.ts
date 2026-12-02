@@ -3,10 +3,11 @@
  * 退出码非 0 = 最近一个交易日没出行(Actions 上会显示失败)。
  * RECOMPUTE_DAYS 控制重算几天(默认 5,用来自愈前几天的缺数据)。
  */
+import type { Bar } from './breadth';
 import { lastClosedDate } from './calendar';
 import { candidateDays, computeRows } from './compute';
 import { formatRows, mergeRows, parseRows } from './csv';
-import { formatIntervals, membersOn, parseIntervals, syncCurrent } from './membership';
+import { formatIntervals, parseIntervals, syncCurrent } from './membership';
 import { type Current, fetchMany, ndxCurrent, spxCurrent } from './sources';
 
 const INDICES: { name: string; current: (asOf: string) => Promise<Current> }[] = [
@@ -34,27 +35,32 @@ async function run(name: string, current: (asOf: string) => Promise<Current>, la
   const windowStart = shift(last, -(RECOMPUTE * 2 + 10));
   const tickers = [...new Set(sync.intervals.filter((iv) => iv.end === null || iv.end > windowStart).map((iv) => iv.ticker))];
   const from = shift(last, -600);
-  const fetched = await fetchMany(tickers, from);
-  const bars = new Map([...fetched.entries()].map(([t, list]) => [t, list.filter((b) => b.date <= last)]));
+  const trim = (m: Map<string, Bar[]>) => new Map([...m.entries()].map(([t, list]) => [t, list.filter((b) => b.date <= last)]));
+  const bars = trim(await fetchMany(tickers, from));
   const days = candidateDays(bars, windowStart, last).slice(-RECOMPUTE);
-  const lacking = () => membersOn(sync.intervals, days.at(-1) ?? last).filter((t) => bars.has(t) && !bars.get(t)!.some((b) => b.date === days.at(-1)));
+  const first = computeRows(sync.intervals, bars, days);
 
-  // Yahoo 偶尔给某只票一份缺最近几天的数据(2026-12-02 首次在 Actions 上跑时遇到),单独重拉一次
-  if (lacking().length) {
-    const again = await fetchMany(lacking(), from, 2);
-    again.forEach((list, t) => bars.set(t, list.filter((b) => b.date <= last)));
+  // Yahoo 偶尔给某只票一份缺最近几天的数据(2026-12-02 首次在 Actions 上跑时遇到):
+  // 等几秒、换个 period2 绕开缓存再拉;只在窗口内的 K 线变多时才替换,免得换成更差的一份
+  if (first.gaps.length) {
+    await Bun.sleep(5000);
+    const inWindow = (list?: Bar[]) => list?.filter((b) => b.date >= windowStart).length ?? 0;
+    const again = trim(await fetchMany(first.gaps, from, { concurrency: 2, to: shift(last, 1) }));
+    again.forEach((list, t) => inWindow(list) > inWindow(bars.get(t)) && bars.set(t, list));
   }
 
-  const { rows, skipped } = computeRows(sync.intervals, bars, days);
+  const { rows, skipped, gaps } = first.gaps.length ? computeRows(sync.intervals, bars, days) : first;
+  const merged = mergeRows(parseRows(await Bun.file(csvPath).text()), rows);
 
-  await Bun.write(csvPath, formatRows(mergeRows(parseRows(await Bun.file(csvPath).text()), rows)));
+  await Bun.write(csvPath, formatRows(merged));
   await Bun.write(ivPath, formatIntervals(sync.intervals));
 
-  const latest = rows.at(-1);
+  // 日志打印写进文件的那一行(新行缺价更多时 mergeRows 会保留旧行)
+  const latest = merged.find((r) => r.date === days.at(-1));
   console.log(`${name}: 重算 ${rows.length} 天,最新 ${latest?.date} 成分 ${latest?.members} 缺价 ${latest?.missing} 200 日线上方 ${latest?.pctAbove200}%`);
-  if (lacking().length) console.warn(`${name}: 最新一天缺价 ${lacking().map((t) => `${t}(最后 ${bars.get(t)!.at(-1)?.date})`).join(' ')}`);
+  if (gaps.length) console.warn(`${name}: 重拉后仍缺价 ${gaps.map((t) => `${t}(最后 ${bars.get(t)?.at(-1)?.date ?? '拉不到'})`).join(' ')}`);
   if (skipped.length) console.warn(`${name}: 跳过 ${skipped.join('; ')}`);
-  if (!latest || latest.date !== days.at(-1)) throw new Error(`${name}: 最近交易日 ${days.at(-1)} 没出行`);
+  if (!latest) throw new Error(`${name}: 最近交易日 ${days.at(-1)} 没出行`);
 }
 
 const last = lastClosedDate();
