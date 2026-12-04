@@ -2,7 +2,7 @@ name: daily
 
 on:
   schedule:
-    # 主触发在外部:cron-job.org 每周一~五 22:30 UTC 调 workflow_dispatch(GitHub 自带定时在本仓库从未触发,2026-12-03 起)。
+    # 主触发在外部:cron-job.org 每周一~五 22:30 UTC 调 workflow_dispatch(2026-12-03 起;GitHub 自带定时在本仓库基本不触发,到 12-03 只跑过一次且时刻对不上)。
     # 下面两行留作备用:美东收盘后 22:30 UTC = 夏令时 18:30 / 冬令时 17:30 ET;01:30 UTC 补跑一次
     - cron: '30 22 * * 1-5'
     - cron: '30 1 * * 2-6'
