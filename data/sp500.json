@@ -7785,5 +7785,6 @@
 {"date":"2026-12-07","members":503,"missing":0,"above_50dma":307,"above_200dma":293,"pct_above_50dma":61.03,"pct_above_200dma":58.25,"new_high_52w":16,"new_low_52w":6,"advancers":134,"decliners":365,"unchanged":4,"up_volume":906241000,"down_volume":2317601115},
 {"date":"2026-12-08","members":503,"missing":0,"above_50dma":294,"above_200dma":289,"pct_above_50dma":58.44,"pct_above_200dma":57.45,"new_high_52w":18,"new_low_52w":5,"advancers":223,"decliners":278,"unchanged":2,"up_volume":1216801900,"down_volume":1734320087},
 {"date":"2026-12-09","members":503,"missing":0,"above_50dma":288,"above_200dma":287,"pct_above_50dma":57.25,"pct_above_200dma":57.05,"new_high_52w":7,"new_low_52w":6,"advancers":242,"decliners":260,"unchanged":1,"up_volume":1667680441,"down_volume":1492177900},
-{"date":"2026-12-10","members":503,"missing":0,"above_50dma":209,"above_200dma":257,"pct_above_50dma":41.55,"pct_above_200dma":51.09,"new_high_52w":0,"new_low_52w":16,"advancers":29,"decliners":474,"unchanged":0,"up_volume":268000200,"down_volume":3073954777}
+{"date":"2026-12-10","members":503,"missing":0,"above_50dma":209,"above_200dma":257,"pct_above_50dma":41.55,"pct_above_200dma":51.09,"new_high_52w":0,"new_low_52w":16,"advancers":29,"decliners":474,"unchanged":0,"up_volume":268277800,"down_volume":3082348377},
+{"date":"2026-12-11","members":503,"missing":0,"above_50dma":203,"above_200dma":247,"pct_above_50dma":40.35,"pct_above_200dma":49.1,"new_high_52w":1,"new_low_52w":17,"advancers":242,"decliners":259,"unchanged":2,"up_volume":1897124797,"down_volume":1756869272}
 ]
