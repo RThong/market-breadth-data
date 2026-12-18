@@ -72,7 +72,39 @@ export function keepLaterChanges(source: Interval[], existing: Interval[], cutof
   return [...updated, ...[...later.values()].filter((iv) => iv.start > cutoff && !known.has(keyOf(iv)))];
 }
 
-export type SyncResult = { intervals: Interval[]; added: string[]; removed: string[] };
+/** Wikipedia 纳指变动表的一行:代码是当年原文(未换成 Yahoo 写法),没有调入 / 调出的那格为空。 */
+export type NdxChange = { date: string; added: string; removed: string };
+
+const yahooTicker = (t: string) => t.replace('.', '-');
+
+/** 近 30 天(含生效日在 asOf 之后)的变动,从早到晚。代码格式认不出就抛,免得悄悄漏掉一次调整。 */
+function recentChanges(changes: NdxChange[], asOf: string): NdxChange[] {
+  const since = new Date(Date.parse(`${asOf}T00:00:00Z`) - 30 * 86400000).toISOString().slice(0, 10);
+  const recent = changes.filter((c) => c.date > since).sort((a, b) => a.date.localeCompare(b.date));
+  const bad = recent.flatMap((c) => [c.added, c.removed]).filter((t) => t && !/^[A-Z][A-Z.]*$/.test(t));
+
+  if (bad.length) throw new Error(`纳指变动表里认不出的代码:${bad.join(' ')}`);
+  return recent;
+}
+
+/**
+ * 纳指 100 在 asOf 那天的成分:Wikipedia 成分表为底,用近 30 天带生效日的变动校正 ——
+ * 编辑改成分表可能早于也可能晚于生效日:生效日在 asOf 之后的撤回,已生效但表里还没改的补上。
+ */
+export function ndxMembersAsOf(list: string[], changes: NdxChange[], asOf: string): string[] {
+  const members = new Set(list);
+
+  recentChanges(changes, asOf).forEach((c) => {
+    const [joins, leaves] = c.date <= asOf ? [c.added, c.removed] : [c.removed, c.added];
+    if (leaves) members.delete(yahooTicker(leaves));
+    if (joins) members.add(yahooTicker(joins));
+  });
+
+  return [...members];
+}
+
+/** problem:区间已更新、宽度照算,但有需要人看的不一致(Actions 亮红)。 */
+export type SyncResult = { intervals: Interval[]; added: string[]; removed: string[]; problem?: string };
 
 /** 按官方当前名单更新区间:新出现的从 date 起算(行业待补),消失的在 date 结束。 */
 export function syncCurrent(ivs: Interval[], current: string[], date: string): SyncResult {
@@ -83,4 +115,40 @@ export function syncCurrent(ivs: Interval[], current: string[], date: string): S
   const closed = ivs.map((iv) => (iv.end === null && removed.includes(iv.ticker) ? { ...iv, end: date } : iv));
 
   return { intervals: [...closed, ...added.map((ticker) => ({ ticker, start: date, end: null, sector: null }))], added, removed };
+}
+
+/**
+ * 纳指按变动表记区间:近 30 天已生效的变动按生效日开 / 关区间 —— 漏跑几天,下一轮也记在对的日子;重复跑不会重复记。
+ * 记完和 Wikipedia 成分表(经 ndxMembersAsOf 校正到 asOf)核对,对不上只写进 problem、不拿成分表改区间:
+ * 成分表先改了而变动表没补、或期间改过代码,都会在这里露出来,由人核对。
+ */
+export function applyNdxChanges(ivs: Interval[], changes: NdxChange[], list: string[], asOf: string): SyncResult {
+  const effective = recentChanges(changes, asOf).filter((c) => c.date <= asOf);
+  const synced = effective.reduce<SyncResult>(
+    (acc, c) => {
+      const leaving = c.removed ? yahooTicker(c.removed) : null;
+      const joining = c.added ? yahooTicker(c.added) : null;
+      const closes = !!leaving && acc.intervals.some((iv) => iv.ticker === leaving && iv.end === null && iv.start < c.date);
+      // 已在成分里、或这天开过又关了的(窗口内先进后出),都不再开
+      const opens = !!joining && !acc.intervals.some((iv) => iv.ticker === joining && (iv.end === null || iv.start === c.date));
+
+      return {
+        intervals: [
+          ...acc.intervals.map((iv) => (closes && iv.ticker === leaving && iv.end === null ? { ...iv, end: c.date } : iv)),
+          ...(opens ? [{ ticker: joining as string, start: c.date, end: null, sector: null }] : []),
+        ],
+        added: opens ? [...acc.added, `${joining}(${c.date})`] : acc.added,
+        removed: closes ? [...acc.removed, `${leaving}(${c.date})`] : acc.removed,
+      };
+    },
+    { intervals: ivs, added: [], removed: [] },
+  );
+  const expected = new Set(ndxMembersAsOf(list, changes, asOf));
+  const actual = new Set(currentMembers(synced.intervals));
+  const onlyList = [...expected].filter((t) => !actual.has(t));
+  const onlyChanges = [...actual].filter((t) => !expected.has(t));
+
+  return onlyList.length || onlyChanges.length
+    ? { ...synced, problem: `按变动表记完后与成分表对不上:只在成分表 ${onlyList.join(' ') || '无'} / 只在变动表 ${onlyChanges.join(' ') || '无'},区间照变动表记,需人工核对` }
+    : synced;
 }

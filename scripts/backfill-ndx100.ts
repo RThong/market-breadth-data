@@ -1,6 +1,6 @@
 /**
  * 纳指 100 回填:宽度 2024-03-18 起(更早的 SGEN / SPLK 没有免费价格,见 README),成分历史 2007-02-01 起(变动表的笔误与漏记见 FIXES / MISSING)。
- * 成分:Nasdaq 官网当前名单 + Wikipedia「Historical components of the Nasdaq-100」变动表倒推。
+ * 成分:Wikipedia 当前成分表(按生效日校正到今天)+「Historical components of the Nasdaq-100」变动表倒推。
  * 价格:Yahoo;Yahoo 已没有的退市股(WBD / EA / ANSS / WBA)用 sp500-data。
  * bun run scripts/backfill-ndx100.ts <sp500-data release 目录>(要有 prices.parquet 与 renames.csv)
  */
@@ -8,8 +8,8 @@ import type { Bar } from '../src/breadth';
 import { buildStats, candidateDays, computeRows } from '../src/compute';
 import { writeRows } from '../src/csv';
 import { lastClosedDate } from '../src/calendar';
-import { type Interval, keepSectors, loadIntervals, writeIntervals } from '../src/membership';
-import { fetchMany, fetchNdxCurrent } from '../src/sources';
+import { type Interval, keepSectors, loadIntervals, type NdxChange, ndxMembersAsOf, writeIntervals } from '../src/membership';
+import { fetchMany, fetchNdxChanges, fetchNdxList } from '../src/sources';
 import { readBars, readRenames } from './sp500data';
 
 const START = '2024-03-18';
@@ -17,22 +17,7 @@ const dir = process.argv[2];
 
 if (!dir) throw new Error('用法: bun run scripts/backfill-ndx100.ts <sp500-data 目录>');
 
-type Change = { date: string; added: string; removed: string };
-
-async function fetchChanges(): Promise<Change[]> {
-  const url = 'https://en.wikipedia.org/w/api.php?action=parse&page=Historical_components_of_the_Nasdaq-100&prop=wikitext&format=json&formatversion=2';
-  const text: string = (await (await fetch(url, { headers: { 'User-Agent': 'market-breadth-data/0.1' } })).json()).parse.wikitext;
-  const table = text.slice(text.indexOf('id="changes"'), text.indexOf('\n|}', text.indexOf('id="changes"')));
-
-  return table
-    .split('\n|-')
-    .map((chunk) => chunk.split('\n').filter((l) => l.startsWith('|') && !l.startsWith('|-')).map((l) => l.slice(1).trim()))
-    .filter((cells) => cells.length >= 5)
-    .flatMap((cells) => {
-      const d = new Date(`${cells[0].replace(/<.*/, '').trim()} UTC`);
-      return Number.isNaN(+d) ? [] : [{ date: d.toISOString().slice(0, 10), added: cells[1], removed: cells[3] }];
-    });
-}
+type Change = NdxChange;
 
 /**
  * 变动表里是当年的代码,改过名的(FB → META)在当前名单里找不到:原代码对不上时才查改名表。
@@ -98,7 +83,10 @@ function rollBack(current: string[], changes: Change[], renames: Record<string, 
   return [...done, ...pre].filter((iv) => iv.end === null || iv.end > iv.start);
 }
 
-const ivs = rollBack(await fetchNdxCurrent(), patched(await fetchChanges()), { ...(await readRenames(dir)), ...EXTRA_RENAMES });
+// 已公告未生效的变动不倒推:起点名单是校正到今天的,里面还没有这些票
+const asOf = lastClosedDate();
+const changes = await fetchNdxChanges();
+const ivs = rollBack(ndxMembersAsOf(await fetchNdxList(), changes, asOf), patched(changes.filter((c) => c.date <= asOf)), { ...(await readRenames(dir)), ...EXTRA_RENAMES });
 // 只有宽度起点之后还是成分的票要价格;更早的区间只发成分历史
 const priced = ivs.filter((iv) => iv.end === null || iv.end > START).map((iv) => ({ ...iv, start: iv.start < START ? START : iv.start }));
 const tickers = [...new Set(priced.map((iv) => iv.ticker))];

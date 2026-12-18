@@ -149,3 +149,45 @@ test('keepSectors 只认代码 + 起始日,不按代码兜底(代码会被重新
 
   expect(keepSectors([{ ticker: 'X', start: '2026-01-01', end: null }], old)[0].sector).toBeNull();
 });
+
+test('ndxMembersAsOf:成分表提前改或迟改,都按变动表的生效日校正', async () => {
+  const { ndxMembersAsOf } = await import('./membership');
+  const changes = [
+    { date: '2026-12-21', added: 'ANT', removed: 'ALNY' },
+    { date: '2026-10-09', added: 'MRNA', removed: 'WBD' },
+    { date: '2020-01-01', added: 'OLD', removed: '' },
+  ];
+  const sorted = (asOf: string, list: string[]) => ndxMembersAsOf(list, changes, asOf).sort();
+
+  // 生效前,表已提前改成新名单 → 撤回;生效当天,表还没改 → 补上;30 天外的旧变动不碰
+  expect(sorted('2026-12-18', ['AAPL', 'ANT', 'MRNA'])).toEqual(['AAPL', 'ALNY', 'MRNA']);
+  expect(sorted('2026-12-21', ['AAPL', 'ALNY', 'MRNA'])).toEqual(['AAPL', 'ANT', 'MRNA']);
+  expect(() => ndxMembersAsOf([], [{ date: '2026-12-21', added: '[[Foo]]', removed: '' }], '2026-12-21')).toThrow();
+});
+
+test('applyNdxChanges:按生效日开关区间,漏跑也记在对的日子,重复跑不重复记;与成分表不一致报 problem', async () => {
+  const { applyNdxChanges, currentMembers } = await import('./membership');
+  const old = [
+    { ticker: 'AAPL', start: '2007-02-01', end: null },
+    { ticker: 'ALNY', start: '2025-01-01', end: null },
+  ];
+  const changes = [{ date: '2026-12-21', added: 'ANT', removed: 'ALNY' }];
+
+  // 生效日没跑,12-23 才跑:起止仍记 12-21;成分表还没改也不算不一致(已生效的变动会校正它)
+  const late = applyNdxChanges(old, changes, ['AAPL', 'ALNY'], '2026-12-23');
+  expect(late.intervals.map((iv) => [iv.ticker, iv.start, iv.end])).toEqual([
+    ['AAPL', '2007-02-01', null],
+    ['ALNY', '2025-01-01', '2026-12-21'],
+    ['ANT', '2026-12-21', null],
+  ]);
+  expect(late.problem).toBeUndefined();
+
+  // 再跑一次不重复记
+  const again = applyNdxChanges(late.intervals, changes, ['AAPL', 'ANT'], '2026-12-24');
+  expect([again.added, again.removed, again.intervals.length]).toEqual([[], [], 3]);
+
+  // 生效前:不动区间;成分表先改了而变动表没有这行 → 区间不跟着改,报 problem
+  const early = applyNdxChanges(old, [], ['AAPL', 'ANT'], '2026-12-18');
+  expect(currentMembers(early.intervals).sort()).toEqual(['AAPL', 'ALNY']);
+  expect(early.problem).toContain('ANT');
+});

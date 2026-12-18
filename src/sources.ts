@@ -1,5 +1,6 @@
 import YahooFinance from 'yahoo-finance2';
 import type { Bar } from './breadth';
+import type { NdxChange } from './membership';
 
 const yf = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
 const UA = 'market-breadth-data/0.1 (+https://github.com/RThong/market-breadth-data)';
@@ -38,30 +39,69 @@ export async function fetchMany(symbols: string[], from: string, { concurrency =
   return out;
 }
 
-/** 纳指 100 当前成分:Nasdaq 官网接口(免 key,要浏览器 UA)。 */
-export async function fetchNdxCurrent(): Promise<string[]> {
-  const res = await fetch('https://api.nasdaq.com/api/quote/list-type/nasdaq100', {
-    headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36', Accept: 'application/json' },
-  });
-  const rows: { symbol: string }[] | undefined = (await res.json())?.data?.data?.rows;
+async function wikitext(page: string): Promise<string> {
+  const res = await fetch(`https://en.wikipedia.org/w/api.php?action=parse&page=${page}&prop=wikitext&format=json&formatversion=2`, { headers: { 'User-Agent': UA } });
+  const body = res.ok ? await res.json() : null;
+  const text: string | undefined = body?.parse?.wikitext;
 
-  if (!rows?.length) throw new Error(`Nasdaq 成分接口返回异常(HTTP ${res.status})`);
-  return rows.map((r) => r.symbol.replace('.', '-'));
+  if (!text) throw new Error(`Wikipedia ${page} 取不到(HTTP ${res.status}${body?.error ? `,${body.error.code}` : ''})`);
+  return text;
+}
+
+/** 取 wikitext 里 id 为 tableId 的表,去掉表头后的数据行(每段一行,空段丢掉)。 */
+function tableRows(text: string, tableId: string, headerRows: number): string[] {
+  const start = text.indexOf(`id="${tableId}"`);
+
+  if (start < 0) throw new Error(`Wikipedia 找不到 ${tableId} 表`);
+  return text
+    .slice(start, text.indexOf('\n|}', start))
+    .split('\n|-')
+    .slice(headerRows)
+    .filter((row) => row.trim());
+}
+
+/**
+ * 纳指 100 成分表:Wikipedia「List of NASDAQ-100 companies」的 constituents 表(Yahoo 写法),只用来核对变动表。
+ * 原来用 Nasdaq 官网接口,2026-12-17 起整个 nasdaq.com 对脚本直接断连,改用这里。
+ * 每一行都要认出代码:漏认一行会被当成调出。
+ */
+export async function fetchNdxList(): Promise<string[]> {
+  const rows = tableRows(await wikitext('List_of_NASDAQ-100_companies'), 'constituents', 2);
+  const tickers = rows.map((row) => row.match(/^\s*\|\s*([A-Z][A-Z.]*)\s*\|\|/)?.[1]);
+  const bad = rows.filter((_, i) => !tickers[i]);
+
+  if (bad.length) throw new Error(`Wikipedia 纳指成分表有认不出的行:${bad.map((r) => r.trim().slice(0, 40)).join(' / ')}`);
+  if (rows.length < 95 || rows.length > 110) throw new Error(`Wikipedia 纳指成分表行数异常(${rows.length})`);
+  return tickers.map((t) => (t as string).replace('.', '-'));
+}
+
+/**
+ * 纳指变动表:Wikipedia「Historical components of the Nasdaq-100」,每行带生效日。
+ * 每一行都要解析出日期和至少 5 格:丢一行就会漏一次调整(2026-12 全表 233 行都能解析)。
+ */
+export async function fetchNdxChanges(): Promise<NdxChange[]> {
+  const rows = tableRows(await wikitext('Historical_components_of_the_Nasdaq-100'), 'changes', 2);
+  const parsed = rows.map((row) => {
+    const cells = row.split('\n').filter((l) => l.startsWith('|')).map((l) => l.slice(1).trim());
+    const d = new Date(`${(cells[0] ?? '').replace(/<.*/, '').trim()} UTC`);
+    return cells.length < 5 || Number.isNaN(+d) ? null : { date: d.toISOString().slice(0, 10), added: cells[1], removed: cells[3] };
+  });
+  const bad = rows.filter((_, i) => !parsed[i]);
+
+  if (bad.length) throw new Error(`Wikipedia 纳指变动表有解析不了的行:${bad.map((r) => r.trim().slice(0, 60)).join(' / ')}`);
+  if (rows.length < 100) throw new Error(`Wikipedia 纳指变动表行数异常(${rows.length})`);
+  return parsed as NdxChange[];
 }
 
 /** 当前名单;pending = 名单里有尚未生效的变动,这次不该同步。 */
 export type Current = { members: string[]; pending: boolean };
-
-/** 纳指名单由 Nasdaq 官方在生效日更新,没有「提前改」的问题。 */
-export const ndxCurrent = async (): Promise<Current> => ({ members: await fetchNdxCurrent(), pending: false });
 
 /**
  * 标普 500 当前成分:Wikipedia「List of S&P 500 companies」的 constituents 表。
  * 编辑常在 S&P 公告后、生效前就改表:有「Date added」晚于 asOf 的行 = 变动未生效,pending。
  */
 export async function spxCurrent(asOf: string): Promise<Current> {
-  const url = 'https://en.wikipedia.org/w/api.php?action=parse&page=List_of_S%26P_500_companies&prop=wikitext&format=json&formatversion=2';
-  const text: string = (await (await fetch(url, { headers: { 'User-Agent': UA } })).json()).parse.wikitext;
+  const text = await wikitext('List_of_S%26P_500_companies');
   const start = text.indexOf('id="constituents"');
   const table = text.slice(start, text.indexOf('\n|}', start));
   const rows = table

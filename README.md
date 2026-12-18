@@ -131,10 +131,13 @@ a backtest.
   [List of S&P 500 companies](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies),
   checked daily. If the table already lists an addition whose "Date added" is in the future,
   that day's sync is skipped.
-- **Nasdaq-100 membership**: Nasdaq's official constituent list (checked daily), and
+- **Nasdaq-100 membership**: Wikipedia
   [Historical components of the Nasdaq-100](https://en.wikipedia.org/wiki/Historical_components_of_the_Nasdaq-100)
-  for the backfill. Delisted members without Yahoo data (WBD, EA, ANSS, WBA) are priced from
-  sp500-data.
+  (checked daily): additions and removals are recorded on their effective dates, so a missed
+  daily run still lands them on the right day; it also drives the backfill.
+  [List of NASDAQ-100 companies](https://en.wikipedia.org/wiki/List_of_NASDAQ-100_companies)
+  is a daily cross-check: if the two disagree, the run fails for manual review.
+  Delisted members without Yahoo data (WBD, EA, ANSS, WBA) are priced from sp500-data.
 - **Sectors**: the Sharadar ticker table on [Nasdaq Data Link](https://data.nasdaq.com/)
   (readable with a free key; it covers delisted companies) for the backfill, and Yahoo
   Finance for members added since.

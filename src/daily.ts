@@ -1,18 +1,35 @@
 /**
  * 每日任务:同步成分 → 补新成分的行业 → 拉 Yahoo → 重算最近几个交易日 → 写回 CSV / JSON。
- * 退出码非 0 = 最近一个交易日没出行(Actions 上会显示失败)。
+ * 退出码非 0 = 最近一个交易日没出行,或成分没能正常同步(名单拉不到 / 成分表与变动表对不上);
+ * 后者宽度照常写入并提交,只是要人看一眼(Actions 上会显示失败)。
  * RECOMPUTE_DAYS 控制重算几天(默认 5,用来自愈前几天的缺数据)。
  */
 import type { Bar } from './breadth';
 import { lastClosedDate } from './calendar';
 import { buildStats, candidateDays, computeRows } from './compute';
 import { loadRows, mergeRows, writeRows } from './csv';
-import { type Interval, loadIntervals, syncCurrent, writeIntervals } from './membership';
-import { type Current, fetchMany, fetchSector, ndxCurrent, spxCurrent } from './sources';
+import { applyNdxChanges, type Interval, loadIntervals, type SyncResult, syncCurrent, writeIntervals } from './membership';
+import { fetchMany, fetchNdxChanges, fetchNdxList, fetchSector, spxCurrent } from './sources';
 
-const INDICES: { name: string; current: (asOf: string) => Promise<Current>; sectors: boolean }[] = [
-  { name: 'ndx100', current: ndxCurrent, sectors: false },
-  { name: 'sp500', current: spxCurrent, sectors: true },
+type Sync = (old: Interval[], asOf: string) => Promise<SyncResult>;
+
+/** 纳指:变动表带生效日,按它记区间,成分表只核对。 */
+const ndxSync: Sync = async (old, asOf) => {
+  const [list, changes] = await Promise.all([fetchNdxList(), fetchNdxChanges()]);
+  return applyNdxChanges(old, changes, list, asOf);
+};
+
+/** 标普:按当前成分表同步,起止记为当天;表里有未生效的变动时这次不同步。 */
+const spxSync: Sync = async (old, asOf) => {
+  const cur = await spxCurrent(asOf);
+
+  if (cur.pending) console.log('sp500: 名单里有未生效的变动,今天不同步');
+  return cur.pending ? { intervals: old, added: [], removed: [] } : syncCurrent(old, cur.members, asOf);
+};
+
+const INDICES: { name: string; sync: Sync; sectors: boolean }[] = [
+  { name: 'ndx100', sync: ndxSync, sectors: false },
+  { name: 'sp500', sync: spxSync, sectors: true },
 ];
 const RECOMPUTE = Number(process.env.RECOMPUTE_DAYS ?? 5);
 // 一次同步变动超过这个数,多半是名单源解析坏了,而不是真调整
@@ -41,16 +58,17 @@ async function fillSectors(name: string, ivs: Interval[]): Promise<Interval[]> {
   return ivs.map((iv) => (iv.end === null && !iv.sector ? { ...iv, sector: found.get(iv.ticker) ?? null } : iv));
 }
 
-async function run(name: string, current: (asOf: string) => Promise<Current>, sectors: boolean, last: string): Promise<void> {
+async function run(name: string, sync: Sync, sectors: boolean, last: string): Promise<void> {
   const old = await loadIntervals(name);
-  const cur = await current(last);
-  const sync = cur.pending ? { intervals: old, added: [], removed: [] } : syncCurrent(old, cur.members, last);
+  // 名单拉不到(如 2026-12-17 起 Nasdaq 接口对脚本断连)时沿用已发布的成分照常算,算完再报错:
+  // 成分平时几个月才变一次,宽度照出;但真有调整的日子会漏,所以 Actions 仍要亮红
+  const synced = await sync(old, last).catch((e: Error): SyncResult => ({ intervals: old, added: [], removed: [], problem: `名单拉不到(${e.message}),沿用已发布的成分` }));
 
-  if (cur.pending) console.log(`${name}: 名单里有未生效的变动,今天不同步`);
-  if (sync.added.length + sync.removed.length > MAX_CHANGES) throw new Error(`${name}: 一次变动 ${sync.added.length + sync.removed.length} 只,疑似名单解析出错`);
-  if (sync.added.length || sync.removed.length) console.log(`${name}: ${last} 加入 ${sync.added.join(' ') || '无'} / 移出 ${sync.removed.join(' ') || '无'}`);
+  if (synced.problem) console.warn(`${name}: ${synced.problem}`);
+  if (synced.added.length + synced.removed.length > MAX_CHANGES) throw new Error(`${name}: 一次变动 ${synced.added.length + synced.removed.length} 只,疑似名单解析出错`);
+  if (synced.added.length || synced.removed.length) console.log(`${name}: ${last} 加入 ${synced.added.join(' ') || '无'} / 移出 ${synced.removed.join(' ') || '无'}`);
 
-  const ivs = await fillSectors(name, sync.intervals);
+  const ivs = await fillSectors(name, synced.intervals);
 
   // 重算窗口内任一天是成员的票都要拉;600 个日历日 ≈ 410 个交易日,够 200 日线与 52 周窗口
   const windowStart = shift(last, -(RECOMPUTE * 2 + 10));
@@ -89,10 +107,11 @@ async function run(name: string, current: (asOf: string) => Promise<Current>, se
   if (gaps.length) console.warn(`${name}: 重拉后仍缺价 ${gaps.map((t) => `${t}(最后 ${bars.get(t)?.at(-1)?.date ?? '拉不到'})`).join(' ')}`);
   if (skipped.length) console.warn(`${name}: 跳过 ${skipped.join('; ')}`);
   if (!latest) throw new Error(`${name}: 最近交易日 ${days.at(-1)} 没出行`);
+  if (synced.problem) throw new Error(`宽度已写入,但成分要人看:${synced.problem}`);
 }
 
 const last = lastClosedDate();
-const results = await Promise.allSettled(INDICES.map((i) => run(i.name, i.current, i.sectors, last)));
+const results = await Promise.allSettled(INDICES.map((i) => run(i.name, i.sync, i.sectors, last)));
 const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [`${INDICES[i].name}: ${(r.reason as Error).message}`] : []));
 
 if (failed.length) {
