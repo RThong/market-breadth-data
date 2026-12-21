@@ -12,7 +12,7 @@ AKAM,2007-02-01,2009-12-21,Technology
 AKAM,2010-12-20,2017-12-18,Technology
 ALAB,2026-06-22,,Technology
 ALGN,2017-10-23,2023-12-18,Healthcare
-ALNY,2025-12-22,,Healthcare
+ALNY,2025-12-22,2026-12-21,Healthcare
 ALTR,2007-02-01,2015-10-07,Technology
 ALXN,2011-04-04,2021-07-21,Healthcare
 AMAT,2007-02-01,,Technology
@@ -21,6 +21,7 @@ AMGN,2007-02-01,,Healthcare
 AMLN,2007-02-01,2008-12-22,Healthcare
 AMZN,2007-02-01,,Consumer Cyclical
 ANSS,2019-12-23,2025-07-17,Technology
+ANT,2026-12-21,,Technology
 APCC,2007-02-01,2007-02-14,Industrials
 APOL,2007-02-01,2012-12-24,Consumer Defensive
 APP,2024-11-18,,Technology
@@ -63,7 +64,7 @@ CMCSK,2014-12-22,2015-12-14,Communication Services
 COST,2007-02-01,,Consumer Defensive
 CPRT,2019-12-23,,Industrials
 CRWD,2021-08-26,,Technology
-CRWV,2026-06-22,,Technology
+CRWV,2026-06-22,2026-12-21,Technology
 CSCO,2007-02-01,,Technology
 CSGP,2019-12-23,2020-07-20,Real Estate
 CSGP,2022-12-19,2026-05-18,Real Estate
@@ -84,7 +85,7 @@ DISH,2013-12-23,2018-07-23,Communication Services
 DLTR,2010-12-20,2024-11-18,Consumer Defensive
 DOCU,2020-06-22,2022-12-19,Technology
 DTV,2008-04-30,2015-07-24,Communication Services
-DXCM,2020-04-20,,Healthcare
+DXCM,2020-04-20,2026-12-21,Healthcare
 EA,2007-02-01,2012-12-24,Communication Services
 EA,2014-12-22,2026-08-04,Communication Services
 EBAY,2007-02-01,2023-12-18,Consumer Cyclical
@@ -115,6 +116,7 @@ GEHC,2023-06-07,,Healthcare
 GENZ,2007-02-01,2011-04-04,Healthcare
 GFS,2022-12-19,2025-12-22,Technology
 GILD,2007-02-01,,Healthcare
+GM,2026-12-21,,Consumer Cyclical
 GMCR,2011-05-27,2012-12-24,Consumer Defensive
 GMCR,2013-08-22,2015-12-21,Consumer Defensive
 GOLD,2011-12-19,2013-11-18,Basic Materials
@@ -123,6 +125,7 @@ GOOGL,2007-02-01,,Communication Services
 GRMN,2007-02-01,2015-12-21,Technology
 HANS,2007-12-24,2009-12-21,
 HAS,2016-12-19,2019-12-23,Consumer Cyclical
+HLT,2026-12-21,,Consumer Cyclical
 HOLX,2007-12-24,2010-12-20,Healthcare
 HOLX,2016-12-19,2018-12-24,Healthcare
 HON,2021-07-21,,Industrials
@@ -148,6 +151,7 @@ KDP,2020-10-19,,Consumer Defensive
 KHC,2015-07-02,2026-09-14,Consumer Defensive
 KLAC,2007-02-01,2016-02-16,Technology
 KLAC,2016-12-19,,Technology
+KMB,2026-12-21,,Consumer Defensive
 KRFT,2013-03-18,2015-07-02,Consumer Defensive
 LAMR,2007-02-01,2008-12-22,Real Estate
 LBTYA,2007-02-01,2009-12-21,Communication Services
@@ -172,8 +176,9 @@ LVLT,2007-02-01,2008-12-22,Communication Services
 MAR,2013-11-18,,Consumer Cyclical
 MAT,2009-12-21,2017-10-23,Consumer Cyclical
 MCHP,2007-02-01,2013-12-23,Technology
-MCHP,2016-07-18,,Technology
+MCHP,2016-07-18,2026-12-21,Technology
 MDB,2023-12-18,2025-05-19,Technology
+MDLN,2026-12-21,,Healthcare
 MDLZ,2012-07-23,,Consumer Defensive
 MEDI,2007-02-01,2007-06-01,Healthcare
 MELI,2017-06-19,,Consumer Cyclical
@@ -207,7 +212,7 @@ NUAN,2011-12-19,2013-12-23,Technology
 NVDA,2007-02-01,,Technology
 NXPI,2013-12-23,2017-02-07,Technology
 NXPI,2018-11-05,,Technology
-ODFL,2022-01-24,,Industrials
+ODFL,2022-01-24,2026-12-21,Industrials
 OKTA,2020-12-21,2022-11-21,Technology
 ON,2023-06-20,2025-12-22,Technology
 ORCL,2007-02-01,2013-07-15,Technology
