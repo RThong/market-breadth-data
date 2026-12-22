@@ -150,23 +150,23 @@ test('keepSectors 只认代码 + 起始日,不按代码兜底(代码会被重新
   expect(keepSectors([{ ticker: 'X', start: '2026-01-01', end: null }], old)[0].sector).toBeNull();
 });
 
-test('ndxMembersAsOf:成分表提前改或迟改,都按变动表的生效日校正', async () => {
-  const { ndxMembersAsOf } = await import('./membership');
+test('membersAsOf:成分表提前改或迟改,都按变动表的生效日校正', async () => {
+  const { membersAsOf } = await import('./membership');
   const changes = [
     { date: '2026-12-21', added: 'ANT', removed: 'ALNY' },
     { date: '2026-10-09', added: 'MRNA', removed: 'WBD' },
     { date: '2020-01-01', added: 'OLD', removed: '' },
   ];
-  const sorted = (asOf: string, list: string[]) => ndxMembersAsOf(list, changes, asOf).sort();
+  const sorted = (asOf: string, list: string[]) => membersAsOf(list, changes, asOf).sort();
 
   // 生效前,表已提前改成新名单 → 撤回;生效当天,表还没改 → 补上;30 天外的旧变动不碰
   expect(sorted('2026-12-18', ['AAPL', 'ANT', 'MRNA'])).toEqual(['AAPL', 'ALNY', 'MRNA']);
   expect(sorted('2026-12-21', ['AAPL', 'ALNY', 'MRNA'])).toEqual(['AAPL', 'ANT', 'MRNA']);
-  expect(() => ndxMembersAsOf([], [{ date: '2026-12-21', added: '[[Foo]]', removed: '' }], '2026-12-21')).toThrow();
+  expect(() => membersAsOf([], [{ date: '2026-12-21', added: '[[Foo]]', removed: '' }], '2026-12-21')).toThrow();
 });
 
-test('applyNdxChanges:按生效日开关区间,漏跑也记在对的日子,重复跑不重复记;与成分表不一致报 problem', async () => {
-  const { applyNdxChanges, currentMembers } = await import('./membership');
+test('applyChanges:按生效日开关区间,漏跑也记在对的日子,重复跑不重复记;与成分表不一致报 problem', async () => {
+  const { applyChanges, currentMembers } = await import('./membership');
   const old = [
     { ticker: 'AAPL', start: '2007-02-01', end: null },
     { ticker: 'ALNY', start: '2025-01-01', end: null },
@@ -174,7 +174,7 @@ test('applyNdxChanges:按生效日开关区间,漏跑也记在对的日子,重�
   const changes = [{ date: '2026-12-21', added: 'ANT', removed: 'ALNY' }];
 
   // 生效日没跑,12-23 才跑:起止仍记 12-21;成分表还没改也不算不一致(已生效的变动会校正它)
-  const late = applyNdxChanges(old, changes, ['AAPL', 'ALNY'], '2026-12-23');
+  const late = applyChanges(old, changes, ['AAPL', 'ALNY'], '2026-12-23');
   expect(late.intervals.map((iv) => [iv.ticker, iv.start, iv.end])).toEqual([
     ['AAPL', '2007-02-01', null],
     ['ALNY', '2025-01-01', '2026-12-21'],
@@ -183,11 +183,101 @@ test('applyNdxChanges:按生效日开关区间,漏跑也记在对的日子,重�
   expect(late.problem).toBeUndefined();
 
   // 再跑一次不重复记
-  const again = applyNdxChanges(late.intervals, changes, ['AAPL', 'ANT'], '2026-12-24');
+  const again = applyChanges(late.intervals, changes, ['AAPL', 'ANT'], '2026-12-24');
   expect([again.added, again.removed, again.intervals.length]).toEqual([[], [], 3]);
 
   // 生效前:不动区间;成分表先改了而变动表没有这行 → 区间不跟着改,报 problem
-  const early = applyNdxChanges(old, [], ['AAPL', 'ANT'], '2026-12-18');
+  const early = applyChanges(old, [], ['AAPL', 'ANT'], '2026-12-18');
   expect(currentMembers(early.intervals).sort()).toEqual(['AAPL', 'ALNY']);
   expect(early.problem).toContain('ANT');
+});
+
+/** 标普同步:连着跑几轮,每轮一份变动表 + 成分表,返回最后的区间与 problem。 */
+async function spx(start: string[], rounds: { asOf: string; list: string[]; changes?: [date: string, added: string, removed: string][]; addedOn?: Record<string, string> }[]) {
+  const { syncByLogThenList } = await import('./membership');
+  const first = { intervals: start.map((ticker) => ({ ticker, start: '2020-01-01', end: null })), added: [], removed: [] };
+  const r = rounds.reduce<ReturnType<typeof syncByLogThenList>>(
+    (acc, { asOf, list, changes = [], addedOn = {} }) =>
+      syncByLogThenList(acc.intervals, changes.map(([date, added, removed]) => ({ date, added, removed })), list, new Map(Object.entries(addedOn)), asOf),
+    first,
+  );
+
+  return { ivs: r.intervals.map((iv) => `${iv.ticker} ${iv.start} ${iv.end}`), problem: r.problem };
+}
+const LNG: [string, string, string] = ['2026-12-21', 'LNG', 'ARE'];
+
+test('标普同步:变动表定日期,成分表只补改代码', async () => {
+  // 成分表还没改,只有变动表写了
+  expect(await spx(['ARE', 'FB'], [{ asOf: '2026-12-22', list: ['ARE', 'FB'], changes: [LNG] }])).toEqual({ ivs: ['ARE 2020-01-01 2026-12-21', 'FB 2020-01-01 null', 'LNG 2026-12-21 null'], problem: undefined });
+  // FB 改名 META:变动表没有,按成分表记当天
+  expect(await spx(['ARE', 'FB'], [{ asOf: '2026-12-22', list: ['LNG', 'META'], changes: [LNG] }])).toEqual({
+    ivs: ['ARE 2020-01-01 2026-12-21', 'FB 2020-01-01 2026-12-22', 'LNG 2026-12-21 null', 'META 2026-12-22 null'],
+    problem: undefined,
+  });
+});
+
+test('标普同步:有未生效的调入时,变动表写了就照常同步改代码;没写就等,混着改代码则报 problem', async () => {
+  const early = { asOf: '2026-12-15', addedOn: { LNG: '2026-12-21' } };
+
+  expect(await spx(['ARE', 'FB'], [{ ...early, list: ['LNG', 'META'], changes: [LNG] }])).toEqual({ ivs: ['ARE 2020-01-01 null', 'FB 2020-01-01 2026-12-15', 'META 2026-12-15 null'], problem: undefined });
+  expect(await spx(['ARE', 'FB'], [{ ...early, list: ['LNG', 'FB'] }])).toEqual({ ivs: ['ARE 2020-01-01 null', 'FB 2020-01-01 null'], problem: undefined });
+
+  const mixed = await spx(['ARE', 'FB'], [{ ...early, list: ['LNG', 'META'] }]);
+  expect(mixed.ivs).toEqual(['ARE 2020-01-01 null', 'FB 2020-01-01 null']);
+  expect(mixed.problem).toContain('META');
+});
+
+test('标普同步:变动表晚补时,把记成运行当天的起止日更正过来', async () => {
+  const rounds = [
+    { asOf: '2026-12-07', list: ['RKT'], addedOn: { RKT: '2026-12-04' } },
+    { asOf: '2026-12-08', list: ['RKT'], addedOn: { RKT: '2026-12-04' }, changes: [['2026-12-04', 'RKT', 'TECH'] as [string, string, string]] },
+  ];
+
+  expect((await spx(['TECH'], rounds.slice(0, 1))).ivs).toEqual(['TECH 2020-01-01 2026-12-07', 'RKT 2026-12-07 null']);
+  expect(await spx(['TECH'], rounds)).toEqual({ ivs: ['TECH 2020-01-01 2026-12-04', 'RKT 2026-12-04 null'], problem: undefined });
+});
+
+test('标普同步:变动表误写公告日、提前记了的,成分表给出调入日后更正,生效前后都不再变', async () => {
+  const changes: [string, string, string][] = [['2026-10-30', 'OKTA', 'KVUE']];
+  const addedOn = { OKTA: '2026-11-04' };
+  const fixed = { ivs: ['KVUE 2020-01-01 2026-11-04', 'OKTA 2026-11-04 null'], problem: undefined };
+  const rounds = [{ asOf: '2026-10-30', list: ['KVUE'], changes }, ...['2026-11-02', '2026-11-04', '2026-11-05'].map((asOf) => ({ asOf, list: ['OKTA'], changes, addedOn }))];
+
+  expect((await spx(['KVUE'], rounds.slice(0, 1))).ivs).toEqual(['KVUE 2020-01-01 2026-10-30', 'OKTA 2026-10-30 null']);
+  expect(await spx(['KVUE'], rounds.slice(0, 2))).toEqual(fixed);
+  expect(await spx(['KVUE'], rounds)).toEqual(fixed);
+});
+
+test('标普同步:刚调入的公司改代码、成分表满 30 天没更新,都报 problem 而不改成分', async () => {
+  const joined = { asOf: '2026-12-21', list: ['LNG'], changes: [LNG] };
+  const ivs = ['ARE 2020-01-01 2026-12-21', 'LNG 2026-12-21 null'];
+
+  const renamed = await spx(['ARE'], [joined, { asOf: '2026-12-28', list: ['NEW'], changes: [LNG] }]);
+  expect(renamed.ivs).toEqual(ivs);
+  expect(renamed.problem).toContain('NEW');
+
+  const stale = await spx(['ARE'], [joined, { asOf: '2027-01-21', list: ['ARE'], changes: [LNG] }]);
+  expect(stale.ivs).toEqual(ivs);
+  expect(stale.problem).toContain('30 天');
+});
+
+test('alignDates:只差几天时取较晚的,以前的成员期不碰', async () => {
+  const { alignDates } = await import('./membership');
+  const changes = [
+    { date: '2026-10-30', added: 'OKTA', removed: 'KVUE' },
+    { date: '2010-01-04', added: 'OKTA', removed: '' },
+    { date: '2026-10-06', added: '', removed: 'CTVA' },
+    { date: '2019-06-11', added: 'AMCR', removed: 'BMS' }, // 成分表写早了,实际就是 06-11
+  ];
+  const addedOn = new Map([['OKTA', '2026-11-04'], ['AMCR', '2019-06-07']]);
+
+  expect(alignDates(changes, addedOn).map((c) => c.date)).toEqual(['2026-11-04', '2010-01-04', '2026-10-06', '2019-06-11']);
+});
+
+test('变动表:几格写在同一行也认得出', async () => {
+  const { parseChangeRow } = await import('./sources');
+  const row = '\n|January 21, 2021\n|TRMB\n|[[Trimble]]\n|CXO|| [[Concho Resources]]\n|Acquired';
+
+  expect(parseChangeRow(row)).toEqual({ date: '2021-01-21', added: 'TRMB', removed: 'CXO' });
+  expect(parseChangeRow('\n|not a date\n|A\n|B\n|C\n|D')).toBeNull();
 });

@@ -8,23 +8,21 @@ import type { Bar } from './breadth';
 import { lastClosedDate } from './calendar';
 import { buildStats, candidateDays, computeRows } from './compute';
 import { loadRows, mergeRows, writeRows } from './csv';
-import { applyNdxChanges, type Interval, loadIntervals, type SyncResult, syncCurrent, writeIntervals } from './membership';
-import { fetchMany, fetchNdxChanges, fetchNdxList, fetchSector, spxCurrent } from './sources';
+import { applyChanges, type Interval, loadIntervals, type SyncResult, syncByLogThenList, writeIntervals } from './membership';
+import { fetchMany, fetchNdxChanges, fetchNdxList, fetchSector, fetchSpxChanges, spxCurrent } from './sources';
 
 type Sync = (old: Interval[], asOf: string) => Promise<SyncResult>;
 
 /** 纳指:变动表带生效日,按它记区间,成分表只核对。 */
 const ndxSync: Sync = async (old, asOf) => {
   const [list, changes] = await Promise.all([fetchNdxList(), fetchNdxChanges()]);
-  return applyNdxChanges(old, changes, list, asOf);
+  return applyChanges(old, changes, list, asOf);
 };
 
-/** 标普:按当前成分表同步,起止记为当天;表里有未生效的变动时这次不同步。 */
+/** 标普:变动表定日期,成分表补变动表不记的改代码。 */
 const spxSync: Sync = async (old, asOf) => {
-  const cur = await spxCurrent(asOf);
-
-  if (cur.pending) console.log('sp500: 名单里有未生效的变动,今天不同步');
-  return cur.pending ? { intervals: old, added: [], removed: [] } : syncCurrent(old, cur.members, asOf);
+  const [cur, changes] = await Promise.all([spxCurrent(), fetchSpxChanges()]);
+  return syncByLogThenList(old, changes, cur.members, cur.addedOn, asOf);
 };
 
 const INDICES: { name: string; sync: Sync; sectors: boolean }[] = [

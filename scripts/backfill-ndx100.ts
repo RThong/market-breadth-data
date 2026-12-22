@@ -8,7 +8,7 @@ import type { Bar } from '../src/breadth';
 import { buildStats, candidateDays, computeRows } from '../src/compute';
 import { writeRows } from '../src/csv';
 import { lastClosedDate } from '../src/calendar';
-import { type Interval, keepSectors, loadIntervals, type NdxChange, ndxMembersAsOf, writeIntervals } from '../src/membership';
+import { type Interval, keepSectors, loadIntervals, type IndexChange, membersAsOf, writeIntervals } from '../src/membership';
 import { fetchMany, fetchNdxChanges, fetchNdxList } from '../src/sources';
 import { readBars, readRenames } from './sp500data';
 
@@ -17,7 +17,7 @@ const dir = process.argv[2];
 
 if (!dir) throw new Error('用法: bun run scripts/backfill-ndx100.ts <sp500-data 目录>');
 
-type Change = NdxChange;
+type Change = IndexChange;
 
 /**
  * 变动表里是当年的代码,改过名的(FB → META)在当前名单里找不到:原代码对不上时才查改名表。
@@ -86,7 +86,7 @@ function rollBack(current: string[], changes: Change[], renames: Record<string, 
 // 已公告未生效的变动不倒推:起点名单是校正到今天的,里面还没有这些票
 const asOf = lastClosedDate();
 const changes = await fetchNdxChanges();
-const ivs = rollBack(ndxMembersAsOf(await fetchNdxList(), changes, asOf), patched(changes.filter((c) => c.date <= asOf)), { ...(await readRenames(dir)), ...EXTRA_RENAMES });
+const ivs = rollBack(membersAsOf(await fetchNdxList(), changes, asOf), patched(changes.filter((c) => c.date <= asOf)), { ...(await readRenames(dir)), ...EXTRA_RENAMES });
 // 只有宽度起点之后还是成分的票要价格;更早的区间只发成分历史
 const priced = ivs.filter((iv) => iv.end === null || iv.end > START).map((iv) => ({ ...iv, start: iv.start < START ? START : iv.start }));
 const tickers = [...new Set(priced.map((iv) => iv.ticker))];

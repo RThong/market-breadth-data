@@ -1,6 +1,6 @@
 import YahooFinance from 'yahoo-finance2';
 import type { Bar } from './breadth';
-import type { NdxChange } from './membership';
+import type { IndexChange } from './membership';
 
 const yf = new YahooFinance({ suppressNotices: ['yahooSurvey'] });
 const UA = 'market-breadth-data/0.1 (+https://github.com/RThong/market-breadth-data)';
@@ -75,32 +75,39 @@ export async function fetchNdxList(): Promise<string[]> {
   return tickers.map((t) => (t as string).replace('.', '-'));
 }
 
-/**
- * 纳指变动表:Wikipedia「Historical components of the Nasdaq-100」,每行带生效日。
- * 每一行都要解析出日期和至少 5 格:丢一行就会漏一次调整(2026-12 全表 233 行都能解析)。
- */
-export async function fetchNdxChanges(): Promise<NdxChange[]> {
-  const rows = tableRows(await wikitext('Historical_components_of_the_Nasdaq-100'), 'changes', 2);
-  const parsed = rows.map((row) => {
-    const cells = row.split('\n').filter((l) => l.startsWith('|')).map((l) => l.slice(1).trim());
-    const d = new Date(`${(cells[0] ?? '').replace(/<.*/, '').trim()} UTC`);
-    return cells.length < 5 || Number.isNaN(+d) ? null : { date: d.toISOString().slice(0, 10), added: cells[1], removed: cells[3] };
-  });
-  const bad = rows.filter((_, i) => !parsed[i]);
-
-  if (bad.length) throw new Error(`Wikipedia 纳指变动表有解析不了的行:${bad.map((r) => r.trim().slice(0, 60)).join(' / ')}`);
-  if (rows.length < 100) throw new Error(`Wikipedia 纳指变动表行数异常(${rows.length})`);
-  return parsed as NdxChange[];
+/** 变动表的一行;日期认不出或不足 5 格返回 null。 */
+export function parseChangeRow(row: string): IndexChange | null {
+  // 一格一行(开头 | 或 ||)与几格写在同一行(用 || 隔开)混用
+  const cells = row.split('\n').filter((l) => l.startsWith('|')).flatMap((l) => l.replace(/^\|\|?/, '').split('||')).map((c) => c.trim());
+  const d = new Date(`${(cells[0] ?? '').replace(/<.*/, '').trim()} UTC`);
+  return cells.length < 5 || Number.isNaN(+d) ? null : { date: d.toISOString().slice(0, 10), added: cells[1], removed: cells[3] };
 }
 
-/** 当前名单;pending = 名单里有尚未生效的变动,这次不该同步。 */
-export type Current = { members: string[]; pending: boolean };
+/**
+ * 变动表:Wikipedia「Historical components of the …」,每行带生效日;常在公告后、生效前就写好。
+ * 每一行都要解析出日期和至少 5 格:丢一行就会漏一次调整。
+ */
+async function fetchChanges(page: string, headerRows: number): Promise<IndexChange[]> {
+  const rows = tableRows(await wikitext(page), 'changes', headerRows);
+  const parsed = rows.map(parseChangeRow);
+  const bad = rows.filter((_, i) => !parsed[i]);
+
+  if (bad.length) throw new Error(`Wikipedia ${page} 有解析不了的行:${bad.map((r) => r.trim().slice(0, 60)).join(' / ')}`);
+  if (rows.length < 100) throw new Error(`Wikipedia ${page} 行数异常(${rows.length})`);
+  return parsed as IndexChange[];
+}
+
+export const fetchNdxChanges = () => fetchChanges('Historical_components_of_the_Nasdaq-100', 2);
+export const fetchSpxChanges = () => fetchChanges('Historical_components_of_the_S%26P_500', 3);
+
+/** 当前名单;addedOn = 代码 → 调入日,可能晚于今天(编辑提前改了表)。 */
+export type Current = { members: string[]; addedOn: Map<string, string> };
 
 /**
  * 标普 500 当前成分:Wikipedia「List of S&P 500 companies」的 constituents 表。
- * 编辑常在 S&P 公告后、生效前就改表:有「Date added」晚于 asOf 的行 = 变动未生效,pending。
+ * 编辑可能在生效前就改表,也可能晚几天才改。
  */
-export async function spxCurrent(asOf: string): Promise<Current> {
+export async function spxCurrent(): Promise<Current> {
   const text = await wikitext('List_of_S%26P_500_companies');
   const start = text.indexOf('id="constituents"');
   const table = text.slice(start, text.indexOf('\n|}', start));
@@ -115,7 +122,10 @@ export async function spxCurrent(asOf: string): Promise<Current> {
     });
 
   if (start < 0 || rows.length < 495) throw new Error(`Wikipedia 标普成分表解析异常(${rows.length} 只)`);
-  return { members: rows.map((r) => r.symbol), pending: rows.some((r) => r.added && r.added > asOf) };
+  return {
+    members: rows.map((r) => r.symbol),
+    addedOn: new Map(rows.flatMap((r) => (r.added ? [[r.symbol, r.added] as const] : []))),
+  };
 }
 
 /**

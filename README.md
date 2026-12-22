@@ -128,9 +128,12 @@ a backtest.
 - **S&P 500 history (to 2026-12-01)**: point-in-time membership since 1970 and prices of
   delisted members from [Johnbrick123/sp500-data](https://github.com/Johnbrick123/sp500-data).
 - **S&P 500 membership changes since**: Wikipedia
-  [List of S&P 500 companies](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies),
-  checked daily. If the table already lists an addition whose "Date added" is in the future,
-  that day's sync is skipped.
+  [Historical components of the S&P 500](https://en.wikipedia.org/wiki/Historical_components_of_the_S%26P_500)
+  (checked daily): additions and removals are recorded on their effective dates.
+  Ticker changes are not in that log; they are picked up from
+  [List of S&P 500 companies](https://en.wikipedia.org/wiki/List_of_S%26P_500_companies)
+  and dated on the day of the run. Dates recorded in the last 30 days are corrected if the
+  log later gives a different one; conflicts the log cannot explain fail the run for review.
 - **Nasdaq-100 membership**: Wikipedia
   [Historical components of the Nasdaq-100](https://en.wikipedia.org/wiki/Historical_components_of_the_Nasdaq-100)
   (checked daily): additions and removals are recorded on their effective dates, so a missed
